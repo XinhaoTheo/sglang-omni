@@ -24,6 +24,7 @@ from sglang_omni.config.runtime import (
     apply_typed_stage_kwargs,
     resolve_stage_typed_kwargs,
 )
+from sglang_omni.config.topology import group_stages_by_process
 from sglang_omni.models.minicpm_o import native_stages, stages
 from sglang_omni.models.minicpm_o.components import audio_encoder, image_encoder
 from sglang_omni.models.minicpm_o.config import MiniCPMOSpeechPipelineConfig
@@ -347,6 +348,63 @@ def test_thinker_kv_pool_holds_the_derived_tokens_within_its_card_share(
             kv_cache_tokens=1000,
             total_gpu_memory_fraction=0.4,
             server_args_overrides=overrides,
+        )
+
+
+def test_duplex_perception_shares_the_thinker_process() -> None:
+    config = MiniCPMODuplexPipelineConfig(model_path="unused")
+    assert {
+        process_name: [stage.name for stage in process_stages]
+        for process_name, process_stages in group_stages_by_process(
+            config.stages
+        ).items()
+    } == {
+        "thinker": ["perception", "thinker"],
+        "talker": ["talker"],
+        "speech": ["speech"],
+    }
+
+
+def test_thinker_engine_budgets_its_process_and_kv_keeps_its_own_share(
+    snapshot: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine_fractions: list[float | None] = []
+
+    def build(
+        builder: MiniCPMOThinkerEngineBuilder,
+        model_path: str,
+        **build_kwargs: str | int | float | dict[str, JsonValue] | None,
+    ) -> int | None:
+        engine_fractions.append(build_kwargs["total_gpu_memory_fraction"])
+        return consume_stage_kv_cache_bytes()
+
+    monkeypatch.setattr(MiniCPMOThinkerEngineBuilder, "build", build)
+    kv_cache_bytes = 1000 * 2 * 1 * 8 * 8 * 2
+    monkeypatch.setattr(
+        native_stages,
+        "get_gpu_device_info",
+        lambda gpu_id: GpuDeviceInfo(
+            logical_gpu_id=gpu_id,
+            device_id=None,
+            name=None,
+            total_memory_bytes=2 * kv_cache_bytes,
+        ),
+    )
+    native_stages.create_thinker_scheduler(
+        str(snapshot),
+        device="cpu",
+        kv_cache_tokens=1000,
+        total_gpu_memory_fraction=0.52,
+        process_total_gpu_memory_fraction=0.64,
+    )
+    assert engine_fractions == [0.64]
+    with pytest.raises(ValueError, match="max_sessions needs"):
+        native_stages.create_thinker_scheduler(
+            str(snapshot),
+            device="cpu",
+            kv_cache_tokens=1000,
+            total_gpu_memory_fraction=0.4,
+            process_total_gpu_memory_fraction=0.64,
         )
 
 

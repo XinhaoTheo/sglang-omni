@@ -480,6 +480,7 @@ def create_thinker_scheduler(
     dtype: str = "bfloat16",
     server_args_overrides: dict[str, JsonValue] | None = None,
     total_gpu_memory_fraction: float | None = None,
+    process_total_gpu_memory_fraction: float | None = None,
     kv_cache_tokens: int | None = None,
     sliding_window_mode: Literal[
         "off", "basic"
@@ -494,6 +495,12 @@ def create_thinker_scheduler(
             basic_window_low_tokens=basic_window_low_tokens,
         )
     )
+    # note (Xinhao Tan): the engine profiles the memory of its whole process, so its budget also covers the stages that the process builds before it.
+    engine_gpu_memory_fraction = (
+        process_total_gpu_memory_fraction
+        if process_total_gpu_memory_fraction is not None
+        else total_gpu_memory_fraction
+    )
     if kv_cache_tokens is None:
         return builder.build(
             model_path,
@@ -501,7 +508,7 @@ def create_thinker_scheduler(
             gpu_id=gpu_id,
             dtype=dtype,
             server_args_overrides=server_args_overrides,
-            total_gpu_memory_fraction=total_gpu_memory_fraction,
+            total_gpu_memory_fraction=engine_gpu_memory_fraction,
         )
     else:
         text_config = MiniCPMOConfig.from_pretrained(model_path).get_text_config()
@@ -561,7 +568,7 @@ def create_thinker_scheduler(
                 gpu_id=gpu_id,
                 dtype=dtype,
                 server_args_overrides=server_args_overrides,
-                total_gpu_memory_fraction=total_gpu_memory_fraction,
+                total_gpu_memory_fraction=engine_gpu_memory_fraction,
             )
 
 

@@ -29,7 +29,8 @@ def stages() -> list[StageConfig]:
     return [
         StageConfig(
             name="perception",
-            process="perception",
+            # note (Xinhao Tan): one CUDA context serves perception and the thinker, so their kernels do not time-slice the GPU against each other without MPS.
+            process="thinker",
             gpu=0,
             gpu_memory_fraction=0.12,
             factory_path=f"{PKG}.create_perception_scheduler",
