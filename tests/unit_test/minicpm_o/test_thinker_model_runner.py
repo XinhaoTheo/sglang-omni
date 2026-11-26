@@ -63,6 +63,7 @@ from sglang_omni.scheduling.sglang_backend.request_data import (
     SGLangARRequestData,
     ThinkerRequest,
 )
+from sglang_omni.scheduling.types import RequestOutput
 
 EOS_TOKEN_IDS = [1, 3]
 VOCAB_SIZE = 128
@@ -1928,6 +1929,65 @@ def test_one_step_moves_token_ids_to_the_host_exactly_twice(
     assert [state.generated_history for state in states] == [[PLAIN_TOKEN_ID]] * len(
         states
     )
+
+
+def test_one_step_moves_the_talker_hidden_rows_to_the_host_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host_transfers: list[tuple[str | torch.device | torch.dtype, ...]] = []
+    original_to = torch.Tensor.to
+
+    def counted_to(
+        tensor: torch.Tensor,
+        *arguments: str | torch.device | torch.dtype,
+        **keywords: bool | torch.device | torch.dtype | None,
+    ) -> torch.Tensor:
+        host_transfers.append(arguments)
+        return original_to(tensor, *arguments, **keywords)
+
+    monkeypatch.setattr(torch.Tensor, "to", counted_to)
+    runner = duplex_runner(SPECIAL_TOKENS)
+    hidden_states = torch.arange(24, dtype=torch.float32).reshape(3, 2, 4)
+    pending_token_ids = (PLAIN_TOKEN_ID, SPECIAL_TOKENS.turn_eos, OTHER_TOKEN_ID)
+    generation_steps = (2, 3, 1)
+    requests = [
+        SimpleNamespace(
+            request_id=f"unit-{index}",
+            data=SimpleNamespace(
+                pending_unit_token=pending_token_id,
+                generation_steps=steps,
+                talker_conditions=[],
+                generated_unit_ids=[],
+            ),
+        )
+        for index, (pending_token_id, steps) in enumerate(
+            zip(pending_token_ids, generation_steps, strict=True)
+        )
+    ]
+    outputs = {
+        request.request_id: RequestOutput(
+            request_id=request.request_id,
+            data=THIRD_TOKEN_ID,
+            finished=False,
+            extra={"hidden_states": hidden_states[index]},
+        )
+        for index, request in enumerate(requests)
+    }
+
+    runner.post_process_outputs(None, SimpleNamespace(requests=requests), outputs)
+
+    assert host_transfers == [("cpu",)]
+    assert requests[2].data.talker_conditions == []
+    for index, ends_turn in ((0, False), (1, True)):
+        ((token_id, hidden_state, is_turn_end),) = requests[
+            index
+        ].data.talker_conditions
+        assert token_id == pending_token_ids[index]
+        assert torch.equal(hidden_state, hidden_states[index, -1])
+        assert is_turn_end is ends_turn
+    assert [request.data.pending_unit_token for request in requests] == [
+        THIRD_TOKEN_ID
+    ] * len(requests)
 
 
 def test_mixed_decode_tail_prefill_rows_follow_the_batch_span() -> None:

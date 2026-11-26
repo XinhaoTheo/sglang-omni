@@ -156,6 +156,8 @@ class MiniCPMOThinkerModelRunner(OfflineThinkerModelRunner):
         outputs: dict[str, RequestOutput],
     ) -> None:
         """Pair generated tokens with their next-step hidden states for the talker."""
+        pending_conditions: list[tuple[DuplexUnitRequestData, int, bool]] = []
+        hidden_rows: list[torch.Tensor] = []
         for scheduler_request in scheduler_output.requests:
             request_output = outputs[scheduler_request.request_id]
             data = scheduler_request.data
@@ -164,15 +166,11 @@ class MiniCPMOThinkerModelRunner(OfflineThinkerModelRunner):
             pending_token_id = data.pending_unit_token
             if pending_token_id is not None and data.generation_steps >= 2:
                 hidden_state = request_output.extra["hidden_states"]
-                hidden_state = (
-                    hidden_state.reshape(-1, hidden_state.shape[-1])[-1]
-                    .detach()
-                    .clone()
-                )
-                data.talker_conditions.append(
+                hidden_rows.append(hidden_state.reshape(-1, hidden_state.shape[-1])[-1])
+                pending_conditions.append(
                     (
+                        data,
                         pending_token_id,
-                        hidden_state.to("cpu"),
                         pending_token_id == special_tokens.turn_eos,
                     )
                 )
@@ -186,6 +184,14 @@ class MiniCPMOThinkerModelRunner(OfflineThinkerModelRunner):
                 else:
                     pass
                 data.pending_unit_token = sampled_token_id
+        if hidden_rows:
+            host_hidden_rows = torch.stack(hidden_rows).detach().to("cpu")
+            for (data, token_id, ends_turn), hidden_state in zip(
+                pending_conditions, host_hidden_rows, strict=True
+            ):
+                data.talker_conditions.append((token_id, hidden_state, ends_turn))
+        else:
+            pass
 
 
 __all__ = [
