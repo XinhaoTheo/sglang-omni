@@ -69,6 +69,8 @@ SOURCE_MODULE_FRAME_COUNT = 400
 SOURCE_MODULE_BATCH_SIZE = 2
 SOURCE_MODULE_NOISE_SEED = 7
 MILLISECONDS_PER_SECOND = 1000
+# note (Xinhao Tan): above the HiFT magnitude clip of 100, so the iSTFT inputs also check the clip.
+HIFT_TEST_MAGNITUDE_SCALE = 120.0
 PACKED_FLOW_COMPILE: dict[str, bool | dict[str, bool]] = {
     "dynamic": True,
     "fullgraph": True,
@@ -751,6 +753,70 @@ def test_hift_graph_without_capture_preserves_cpu_decode() -> None:
         hift.body_graph_runner = HiftBodyCudaGraphRunner(hift.decode_body)
         actual = hift.decode(mel, source)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+def hift_istft_inputs(
+    hift: HiFTGenerator, batch_size: int, frame_count: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    bins = hift.istft_params["n_fft"] // 2 + 1
+    device = hift.stft_window.device
+    magnitude = (
+        torch.rand(batch_size, bins, frame_count, device=device)
+        * HIFT_TEST_MAGNITUDE_SCALE
+    )
+    phase = torch.rand(batch_size, bins, frame_count, device=device) * 2 - 1
+    return magnitude, phase
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=[
+                pytest.mark.accelerator,
+                pytest.mark.skipif(
+                    not torch.cuda.is_available(), reason="requires CUDA"
+                ),
+            ],
+        ),
+    ],
+)
+@pytest.mark.parametrize(("batch_size", "frame_count"), [(1, 121), (3, 361)])
+def test_hift_istft_equals_torch_istft(
+    device: str, batch_size: int, frame_count: int
+) -> None:
+    torch.manual_seed(7)
+    hift = HiFTGenerator(base_channels=32).to(device).eval()
+    magnitude, phase = hift_istft_inputs(hift, batch_size, frame_count)
+    clipped = torch.clip(magnitude, max=100.0)
+    expected = torch.istft(
+        torch.complex(clipped * torch.cos(phase), clipped * torch.sin(phase)),
+        hift.istft_params["n_fft"],
+        hift.istft_params["hop_len"],
+        hift.istft_params["n_fft"],
+        window=hift.stft_window,
+    )
+    with torch.inference_mode():
+        actual = hift.istft(magnitude, phase)
+    assert torch.equal(actual, expected)
+
+
+@pytest.mark.accelerator
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_hift_istft_never_waits_for_the_device() -> None:
+    torch.manual_seed(7)
+    hift = HiFTGenerator(base_channels=32).cuda().eval()
+    magnitude, phase = hift_istft_inputs(hift, 2, 241)
+    with torch.inference_mode():
+        hift.istft(magnitude, phase)
+        torch.cuda.synchronize()
+        torch.cuda.set_sync_debug_mode("error")
+        try:
+            hift.istft(magnitude, phase)
+        finally:
+            torch.cuda.set_sync_debug_mode("default")
 
 
 def test_dit_torch_compile_rejects_non_cuda_device() -> None:

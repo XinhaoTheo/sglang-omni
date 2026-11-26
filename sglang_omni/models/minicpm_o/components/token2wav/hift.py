@@ -36,6 +36,7 @@ from sglang_omni.models.minicpm_o.components.token2wav.hift_layers import (
     init_weights,
     masked,
 )
+from sglang_omni.platforms import current_platform
 
 
 def frame_mask(
@@ -249,19 +250,47 @@ class HiFTGenerator(nn.Module):
         magnitude = torch.clip(magnitude, max=100.0)
         real = magnitude * torch.cos(phase)
         img = magnitude * torch.sin(phase)
+        fft_samples = self.istft_params["n_fft"]
+        hop_samples = self.istft_params["hop_len"]
+        batch_size, _, frame_count = magnitude.shape
+        signal_samples = fft_samples + hop_samples * (frame_count - 1)
+        # note (Xinhao Tan): these are the steps of torch.istft with center=True, without its host read of the window envelope minimum. This fixed Hann window and hop keep that minimum above zero.
         with default_stream_for_cufft(magnitude.device) as caller_stream:
-            inverse_transform = torch.istft(
-                torch.complex(real, img),
-                self.istft_params["n_fft"],
-                self.istft_params["hop_len"],
-                self.istft_params["n_fft"],
-                window=self.stft_window,
+            frames = torch.fft.irfft(
+                torch.complex(real, img).transpose(1, 2), fft_samples, dim=-1
             )
         if caller_stream is not None:
-            inverse_transform.record_stream(caller_stream)
+            frames.record_stream(caller_stream)
         else:
             pass
-        return inverse_transform
+        windowed_frames = frames * self.stft_window
+        squared_window_frames = self.stft_window.pow(2).expand(
+            1, frame_count, fft_samples
+        )
+        overlap_add = current_platform.get_overlap_add_impl()
+        if overlap_add is None:
+            signal = torch.ops.aten.unfold_backward(
+                windowed_frames,
+                [batch_size, signal_samples],
+                1,
+                fft_samples,
+                hop_samples,
+            )
+            window_envelope = torch.ops.aten.unfold_backward(
+                squared_window_frames, [1, signal_samples], 1, fft_samples, hop_samples
+            )
+        else:
+            signal = overlap_add(
+                windowed_frames.transpose(1, 2), hop_length=hop_samples
+            )
+            window_envelope = overlap_add(
+                squared_window_frames.transpose(1, 2), hop_length=hop_samples
+            )
+        padding_samples = fft_samples // 2
+        return (
+            signal[:, padding_samples:-padding_samples]
+            / window_envelope[:, padding_samples:-padding_samples]
+        )
 
     def decode(self, x: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
         s_stft_real, s_stft_imag = self.stft(s.squeeze(1))
