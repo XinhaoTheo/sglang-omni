@@ -251,6 +251,31 @@ def test_duplex_yaml_builds_session_stages(
 
 
 @pytest.mark.parametrize(
+    ("settings", "hift_dtype"),
+    [("", "float32"), ("speech:\n  hift_dtype: bfloat16\n", "bfloat16")],
+)
+def test_duplex_speech_settings_select_the_hift_dtype(
+    settings: str,
+    hift_dtype: str,
+    tmp_path: Path,
+    stub_stage_models: None,
+) -> None:
+    reference_path = tmp_path / "reference.wav"
+    reference_path.write_bytes(b"reference")
+    config_path = tmp_path / "duplex.yaml"
+    config_path.write_text(
+        "config_cls: MiniCPMODuplexPipelineConfig\n"
+        f"model_path: unused\nreference_audio: {reference_path}\n" + settings
+    )
+    config = ConfigManager.from_file(str(config_path)).config
+    native_stages.MiniCPMOCode2Wav.return_value.default_prompt_wav = str(reference_path)
+    native_stages.create_speech_scheduler(
+        config.model_path, device="cpu", **config.stage_factory_kwargs("speech")
+    )
+    assert native_stages.MiniCPMOCode2Wav.call_args.kwargs["hift_dtype"] == hift_dtype
+
+
+@pytest.mark.parametrize(
     ("settings", "sessions", "thinker_tokens_per_session", "derived_talker"),
     [
         ("max_sessions: 64\n", 64, THINKER_CONTEXT_LENGTH, True),

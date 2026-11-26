@@ -117,6 +117,7 @@ class MiniCPMODuplexSpeech(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     dtype: Literal["float32", "float16", "bfloat16"] = "float32"
+    hift_dtype: Literal["float32", "float16", "bfloat16"] = "float32"
     enable_dit_torch_compile: bool = False
     enable_hift_torch_compile: bool = False
     n_timesteps: int = Field(default=5, ge=1)
@@ -193,6 +194,7 @@ class MiniCPMODuplexPipelineConfig(PipelineConfig):
                     self.speech_state_bytes_per_session
                 )
                 kwargs["dtype"] = self.speech.dtype
+                kwargs["hift_dtype"] = self.speech.hift_dtype
                 kwargs["enable_dit_torch_compile"] = (
                     self.speech.enable_dit_torch_compile
                 )

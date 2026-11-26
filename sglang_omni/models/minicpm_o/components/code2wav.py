@@ -11,6 +11,7 @@ from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import torch
@@ -49,6 +50,7 @@ class MiniCPMOCode2Wav(nn.Module):
         *,
         device: str = "cuda",
         dtype: str | torch.dtype | None = None,
+        hift_dtype: Literal["float32", "float16", "bfloat16"] = "float32",
         n_timesteps: int = 10,
         prompt_wav: str | None = None,
         enable_dit_torch_compile: bool = False,
@@ -113,6 +115,7 @@ class MiniCPMOCode2Wav(nn.Module):
                 Path(asset_dir),
                 device=resolved_device,
                 dtype=torch_dtype,
+                hift_dtype=resolve_dtype(hift_dtype),
                 n_timesteps=n_timesteps,
             )
         self.token2wav.flow.decoder.estimator.enable_variable_length = (

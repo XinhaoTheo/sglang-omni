@@ -753,6 +753,34 @@ def test_hift_graph_without_capture_preserves_cpu_decode() -> None:
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
+def test_hift_body_dtype_lowers_only_the_convolution_body() -> None:
+    torch.manual_seed(7)
+    reference = HiFTGenerator(base_channels=32).eval()
+    lowered = HiFTGenerator(base_channels=32, body_dtype=torch.bfloat16).eval()
+    lowered.load_state_dict(reference.state_dict())
+    output_dtypes: dict[str, torch.dtype] = {}
+    for name, module in (
+        ("f0_predictor", lowered.f0_predictor),
+        ("conv_post", lowered.conv_post),
+    ):
+        module.register_forward_hook(
+            lambda module, inputs, output, name=name: output_dtypes.update(
+                {name: output.dtype}
+            )
+        )
+    mel = torch.randn(1, 80, 3)
+    with torch.inference_mode():
+        expected, _ = reference(mel)
+        actual, _ = lowered(mel)
+    assert output_dtypes == {
+        "f0_predictor": torch.float32,
+        "conv_post": torch.bfloat16,
+    }
+    assert actual.dtype == torch.float32
+    assert actual.shape == expected.shape
+    assert bool(torch.isfinite(actual).all())
+
+
 def test_dit_torch_compile_rejects_non_cuda_device() -> None:
     with pytest.raises(ValueError, match="CUDA only"):
         MiniCPMOCode2Wav(

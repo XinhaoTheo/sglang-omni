@@ -127,6 +127,7 @@ class HiFTGenerator(nn.Module):
         lrelu_slope: float = 0.1,
         audio_limit: float = 0.99,
         f0_predictor: torch.nn.Module | None = None,
+        body_dtype: torch.dtype = torch.float32,
     ) -> None:
         super(HiFTGenerator, self).__init__()
         if sampling_rate != 24000:
@@ -143,6 +144,7 @@ class HiFTGenerator(nn.Module):
         self.istft_params = istft_params
         self.lrelu_slope = lrelu_slope
         self.audio_limit = audio_limit
+        self.body_dtype = body_dtype
         self.num_kernels = len(resblock_kernel_sizes)
         self.num_upsamples = len(upsample_rates)
         self.upsample_rates = upsample_rates
@@ -266,11 +268,17 @@ class HiFTGenerator(nn.Module):
     def decode(self, x: torch.Tensor, s: torch.Tensor) -> torch.Tensor:
         s_stft_real, s_stft_imag = self.stft(s.squeeze(1))
         s_stft = torch.cat([s_stft_real, s_stft_imag], dim=1)
-        if self.body_graph_runner is None:
-            magnitude, phase = self.decode_body(x, s_stft)
-        else:
-            magnitude, phase = self.body_graph_runner.run(x, s_stft)
-        x = self.istft(magnitude, phase)
+        # note (Xinhao Tan): only the convolution body lowers its precision. The F0 predictor, the harmonic source and both STFTs stay in float32.
+        with torch.autocast(
+            x.device.type,
+            dtype=self.body_dtype,
+            enabled=self.body_dtype != torch.float32,
+        ):
+            if self.body_graph_runner is None:
+                magnitude, phase = self.decode_body(x, s_stft)
+            else:
+                magnitude, phase = self.body_graph_runner.run(x, s_stft)
+        x = self.istft(magnitude.float(), phase.float())
         x = torch.clamp(x, -self.audio_limit, self.audio_limit)
         return x
 
