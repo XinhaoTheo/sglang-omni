@@ -1,7 +1,7 @@
 package main
 
 // Home (/home): what is still to set up, the models in use, the last
-// results, one thing to try next, and the last 30 days.
+// results, one thing to try next, and activity.
 
 import (
 	"strconv"
@@ -26,7 +26,7 @@ func homePage(c *ui.Context, state *homeViewState, actions homeActions) {
 			homeModels(c, state, actions)
 			homeRecent(c, state, actions)
 			homeNext(c, state, actions)
-			homeMonth(c, state, actions)
+			homeActivitySection(c, state, actions)
 		})
 	})
 }
@@ -281,13 +281,31 @@ func homeNext(c *ui.Context, state *homeViewState, actions homeActions) {
 	})
 }
 
-// homeMonth is the last 30 days in three numbers, and the days Voxt was used.
-func homeMonth(c *ui.Context, state *homeViewState, actions homeActions) {
+func homeActivitySection(c *ui.Context, state *homeViewState, actions homeActions) {
 	if state.Activity == nil || !state.KeepHistory || !state.Activity.Any {
 		return
 	}
 	t := c.Theme()
-	homeSection(c, "home-month", i18n.T("Last 30 days"), func() {
+	periods := []struct{ id, label string }{
+		{"7d", i18n.T("Last 7 days")},
+		{"", i18n.T("Last 30 days")},
+		{"90d", i18n.T("Last 90 days")},
+		{"all", i18n.T("All time")},
+	}
+	var selected string
+	for _, p := range periods {
+		if p.id == state.Activity.Period {
+			selected = p.label
+		}
+	}
+	homeSection(c, "home-month", i18n.T("Activity"), func() {
+		dropButton(c.Key("stats-range"), icons.LineHistory, selected).Menu(func(menu *ui.Menu) {
+			for _, p := range periods {
+				if menu.Item(p.label).Checked(p.id == state.Activity.Period).Chosen() {
+					actions.setHomeStatsRange(p.id)
+				}
+			}
+		})
 		if ghostButton(c.Key("share"), i18n.T("Share")).Clicked() {
 			actions.openInsightsShare()
 		}

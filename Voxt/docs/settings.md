@@ -144,6 +144,7 @@ Paths are JSON paths in the document; "Default" is a fresh install's value. Type
 | `appearance.railChosen` | bool | `false` | the user chose names and icons | The sidebar’s own button |
 | `appearance.sidebarWidth` | number | `0` | 0 (default) or 170–320 (clamped) | Dragging the sidebar's edge |
 | `appearance.historyDetailWidth` | number | `0` | 0 (default) or 290–350 (clamped) | Dragging the edge of History's detail panel |
+| `appearance.homeStatsRange` | string | absent (last 30 days) | Home totals for the last 7 days (`7d`), 30 days (empty), 90 days (`90d`) or all recorded days (`all`). Includes today. The activity calendar and shared cards keep their own time spans. | Home → Activity |
 | `appearance.homeHidden` | array of strings | absent | Suggestions closed on Home, for example `"meetings"` | Home: the × of a suggestion |
 
 ### Privacy (Settings → Privacy)

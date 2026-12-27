@@ -64,6 +64,7 @@ type homeViewStateInput struct {
 	Now          time.Time
 	Activity     activity.Log
 	ActivityRead bool
+	StatsRange   string
 	Usage        homeUsage
 	Loading      bool
 	Language     homeModelViewState // the AI service, as its status reads
@@ -91,7 +92,7 @@ func buildHomeViewState(translator *i18n.Translator, input homeViewStateInput) h
 		}
 	}
 	if input.ActivityRead {
-		activity := buildHomeActivityViewState(translator, input.Activity, input.Now)
+		activity := buildHomeActivityViewState(translator, input.Activity, input.Now, input.StatsRange)
 		state.Activity = &activity
 	}
 	if input.KeepHistory && input.Error == "" && !input.Loading && len(missing) == 0 {

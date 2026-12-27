@@ -33,15 +33,27 @@ type homeActivityDayViewState struct {
 
 type homeActivityViewState struct {
 	// Any: the log has a result.
-	Any bool `json:"any"`
-	// Stats are the last 30 days' characters spoken, time saved and speed.
+	Any    bool   `json:"any"`
+	Period string `json:"period,omitempty"`
+	// All three numbers cover the selected period. The calendar stays fixed.
 	Stats []homeActivityStatViewState   `json:"stats"`
 	Weeks [][7]homeActivityDayViewState `json:"weeks"`
 }
 
 // buildHomeActivityViewState lays out the weeks up to today.
-func buildHomeActivityViewState(translator *i18n.Translator, log activity.Log, now time.Time) homeActivityViewState {
-	state := homeActivityViewState{Any: len(log.Days) > 0, Stats: homeMonthStats(translator, log, now)}
+func buildHomeActivityViewState(translator *i18n.Translator, log activity.Log, now time.Time, period string) homeActivityViewState {
+	days := 30
+	switch period {
+	case "7d":
+		days = 7
+	case "90d":
+		days = 90
+	case "all":
+		days = 0
+	default:
+		period = ""
+	}
+	state := homeActivityViewState{Any: len(log.Days) > 0, Period: period, Stats: homePeriodStats(translator, log, now, days)}
 	today := activity.DayKey(now)
 	weeks := activity.Weeks(now, homeActivityWeeks)
 	state.Weeks = make([][7]homeActivityDayViewState, len(weeks))
@@ -92,28 +104,27 @@ func homeActivityMonth(translator *i18n.Translator, month time.Month) string {
 	return month.String()[:3]
 }
 
-// homeMonthStats are the last 30 days: the characters spoken, the time saved on typing them (insightsTypingRate) and the speed; a dash until speech was timed.
-func homeMonthStats(translator *i18n.Translator, log activity.Log, now time.Time) []homeActivityStatViewState {
-	var month activity.Log
-	for ago := range 30 {
-		day := now.AddDate(0, 0, -ago)
-		if result, ok := log.Days[activity.DayKey(day)]; ok {
-			if month.Days == nil {
-				month.Days = map[string]activity.Day{}
-			}
-			month.Days[activity.DayKey(day)] = result
+// Count local calendar days, including today, even across daylight saving changes.
+func homePeriodStats(translator *i18n.Translator, log activity.Log, now time.Time, days int) []homeActivityStatViewState {
+	first := ""
+	if days > 0 {
+		first = activity.DayKey(now.AddDate(0, 0, 1-days))
+	}
+	today := activity.DayKey(now)
+	spoken := 0
+	window := activity.Log{Days: make(map[string]activity.Day)}
+	for key, day := range log.Days {
+		if key >= first && key <= today {
+			window.Days[key] = day
+			spoken += day.Spoken
 		}
 	}
-	spoken := 0
-	for _, day := range month.Days {
-		spoken += day.Spoken
-	}
 	saved, speed := "—", "—"
-	typing, audio := insightsTyping(month)
+	typing, audio := insightsTyping(window)
 	if audio > 0 && typing-audio >= time.Minute {
 		saved = meetingLengthText(translator, typing-audio)
 	}
-	if rate := month.Stats(now).PerMinute; rate > 0 {
+	if rate := window.Stats(now).PerMinute; rate > 0 {
 		speed = groupDigits(rate)
 	}
 	return []homeActivityStatViewState{

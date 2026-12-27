@@ -207,7 +207,8 @@ func (a *app) homePageModel(now time.Time) homeViewState {
 		a.hm.view = buildHomeViewState(i18n.CurrentTranslator(), homeViewStateInput{
 			KeepHistory: a.prefs.Privacy.KeepHistory, Error: a.hm.err, Features: a.prefs.Features,
 			Readiness: buildHomeReadinessList(i18n.CurrentTranslator(), a.prefs.Features, readiness), Now: now,
-			Activity: a.act.log, ActivityRead: a.act.loaded, Usage: a.hm.usage,
+			StatsRange: a.prefs.Appearance.HomeStatsRange,
+			Activity:   a.act.log, ActivityRead: a.act.loaded, Usage: a.hm.usage,
 			Loading: key.loading, Language: key.language, OpenAtLogin: a.prefs.General.LaunchAtLogin, Hidden: a.prefs.Appearance.HomeHidden,
 		})
 		a.hm.viewKey = key
@@ -236,6 +237,10 @@ func (a *app) startHomeStep(id string) {
 	default:
 		a.navigate("/" + id)
 	}
+}
+
+func (a *app) setHomeStatsRange(period string) {
+	a.updateSettings(func(s *settings.Settings) { s.Appearance.HomeStatsRange = period })
 }
 
 // hideHomeNext stops suggesting a feature.

@@ -135,6 +135,32 @@ func TestHomeUsageNumbersAndHeatmap(t *testing.T) {
 	}
 }
 
+func TestHomeStatsPeriods(t *testing.T) {
+	zone, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 3, 10, 0, 30, 0, 0, zone)
+	var log activity.Log
+	for _, ago := range []int{-1, 0, 6, 7, 29, 30, 89, 90} {
+		log.Add(now.AddDate(0, 0, -ago), activity.Result{Spoken: 120, Audio: time.Minute})
+	}
+	log.Add(now.AddDate(0, 0, -7), activity.Result{Spoken: 40, Audio: time.Minute})
+	for _, tc := range []struct{ period, spoken, saved, speed string }{
+		{"7d", "240", "4 min", "120"},
+		{"", "520", "8 min", "104"},
+		{"90d", "760", "12 min", "108"},
+		{"all", "880", "14 min", "110"},
+		{"unknown", "520", "8 min", "104"},
+	} {
+		state := buildHomeViewState(i18n.NewTranslator("en"), homeViewStateInput{Activity: log, ActivityRead: true, Now: now, StatsRange: tc.period})
+		stats := state.Activity.Stats
+		if stats[0].Value != tc.spoken || stats[1].Value != tc.saved || stats[2].Value != tc.speed {
+			t.Errorf("%q: %+v", tc.period, stats)
+		}
+	}
+}
+
 func TestHomeActivityShowsCharacters(t *testing.T) {
 	a, tester := homeTester(t)
 	untilActivity(t, tester, "log read", func() bool { return a.act.loaded })
@@ -165,7 +191,7 @@ func TestHomeActivityViewState(t *testing.T) {
 	}
 	log.Add(now.AddDate(0, -9, 0), activity.Result{}) // before this page
 	tr := i18n.NewTranslator("en")
-	state := buildHomeActivityViewState(tr, log, now)
+	state := buildHomeActivityViewState(tr, log, now, "")
 	if len(state.Weeks) != homeActivityWeeks || !state.Any {
 		t.Fatalf("%d weeks, any %v", len(state.Weeks), state.Any)
 	}
@@ -182,7 +208,7 @@ func TestHomeActivityViewState(t *testing.T) {
 	if monday := last[1]; monday.Date != "Nov 16, 2026" || monday.Count != "No activity" {
 		t.Fatalf("an empty day: %q %q", monday.Date, monday.Count)
 	}
-	zh := buildHomeActivityViewState(i18n.NewTranslator("zh-Hans"), log, now)
+	zh := buildHomeActivityViewState(i18n.NewTranslator("zh-Hans"), log, now, "")
 	if day := zh.Weeks[len(zh.Weeks)-1][5]; day.Date != "2026年11月20日" || day.Count != "1 次" {
 		t.Fatalf("zh-Hans: %+v", day)
 	}
@@ -199,6 +225,21 @@ func TestHomeActivityShows(t *testing.T) {
 	for _, s := range []string{"Last 30 days", "Share"} {
 		if !hasExact(tt, s) {
 			t.Errorf("no %q: %q", s, firstTexts(tt))
+		}
+	}
+	for _, period := range []struct{ before, after, setting string }{
+		{"Last 30 days", "Last 7 days", "7d"},
+		{"Last 7 days", "Last 90 days", "90d"},
+		{"Last 90 days", "All time", "all"},
+		{"All time", "Last 30 days", ""},
+	} {
+		clickControl(t, tt, period.before)
+		if err := tt.ChooseMenuItem(period.after); err != nil {
+			t.Fatal(err)
+		}
+		frames(tt)
+		if !hasExact(tt, period.after) || a.settings.Get().Appearance.HomeStatsRange != period.setting {
+			t.Fatalf("range did not change to %s", period.after)
 		}
 	}
 	tr := i18n.CurrentTranslator()

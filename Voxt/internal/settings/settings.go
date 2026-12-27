@@ -98,6 +98,8 @@ type Appearance struct {
 	RailChosen         bool    `json:"railChosen,omitempty"`
 	SidebarWidth       float64 `json:"sidebarWidth,omitempty"`
 	HistoryDetailWidth float64 `json:"historyDetailWidth,omitempty"` // DIPs at 100 %, 0 = default
+	// HomeStatsRange selects the Home totals independently of the activity calendar.
+	HomeStatsRange string `json:"homeStatsRange,omitempty"`
 	// HomeHidden are the features Home no longer suggests ("meetings").
 	HomeHidden []string `json:"homeHidden,omitempty"`
 }

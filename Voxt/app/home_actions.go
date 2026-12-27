@@ -17,6 +17,7 @@ type homeActions interface {
 	openMeetingDetail(id string)
 	startHomeStep(id string)
 	hideHomeNext(id string)
+	setHomeStatsRange(period string)
 	addHomeShortcut()
 	fixHomeReadiness(fix string)
 	// openInsightsShare opens the cards to share (insights_picker.go).
