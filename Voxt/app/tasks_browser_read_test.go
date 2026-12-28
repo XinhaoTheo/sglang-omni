@@ -205,6 +205,23 @@ func TestTaskMailReadGrant(t *testing.T) {
 	click(t, r.tt, "Allow for session")
 	request("second", read, true)
 	request("third", read, true)
+
+	// A follow-up can start without the UI observing an idle snapshot.
+	r.change(item, func(s *harness.Snapshot) {
+		s.Started = s.Started.Add(time.Second)
+		s.State, s.Asks = harness.Working, nil
+	})
+	request("follow-up", read, false)
+	click(t, r.tt, "Allow reads for this turn")
+	request("follow-up-repeat", read, true)
+
+	r.change(item, func(s *harness.Snapshot) {
+		s.ID += "-replacement"
+		s.State, s.Asks = harness.Working, nil
+	})
+	request("replacement", read, false)
+	click(t, r.tt, "Allow reads for this turn")
+	request("replacement-repeat", read, true)
 	r.a.revokeTaskPermissions()
 	request("revoked", read, false)
 	r.a.allowTaskReads(item.id, "revoked")
